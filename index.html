@@ -1164,6 +1164,10 @@ button:active {
 #appContainerRA.ra-home-pendencias #debugLocalContainer,
 #appContainerRA.ra-home-pendencias #nfcTrocarMaquinaBtn { display:none !important; }
 #appContainerRA.ra-home-pendencias #homePendingScreenRA { display:block !important; }
+#machineManualListRA { display:grid !important; grid-template-columns:1fr !important; }
+#machineManualListRA button { display:block !important; text-align:left !important; }
+#nfcGateRA { display:none !important; }
+
 #appContainerRA.ra-machine-active #homePendingScreenRA { display:none !important; }
 #appContainerRA.ra-machine-active #mainForm { display:block !important; }
 #appContainerRA.ra-machine-active #nfcTrocarMaquinaBtn { display:block !important; }
@@ -1250,7 +1254,16 @@ button:active {
   ></div>
 
   <section id="homePendingScreenRA" aria-label="Pendências das máquinas" style="padding:0 12px 16px;">
-    <div style="font-size:16px;font-weight:900;color:#17324D;margin:4px 0 10px;">SELECIONE A MÁQUINA QUE PRECISA DE ATENDIMENTO</div>
+    <div style="font-size:16px;font-weight:900;color:#17324D;margin:4px 0 10px;">SELECIONE UMA MÁQUINA PARA INICIAR</div>
+    <div id="machineManualListRA" style="display:grid;grid-template-columns:1fr;gap:8px;margin-bottom:14px;">
+      <button type="button" class="btn-secondary" data-maquina="M1" onclick="selecionarMaquinaManualRA_('M1')" style="width:100%;min-height:52px;text-align:left;padding:12px 16px;font-weight:900;">🏭 M-1 <span style="float:right;font-size:12px;font-weight:700;">SELECIONAR →</span></button>
+      <button type="button" class="btn-secondary" data-maquina="M2" onclick="selecionarMaquinaManualRA_('M2')" style="width:100%;min-height:52px;text-align:left;padding:12px 16px;font-weight:900;">🏭 M-2 <span style="float:right;font-size:12px;font-weight:700;">SELECIONAR →</span></button>
+      <button type="button" class="btn-secondary" data-maquina="M3" onclick="selecionarMaquinaManualRA_('M3')" style="width:100%;min-height:52px;text-align:left;padding:12px 16px;font-weight:900;">🏭 M-3 <span style="float:right;font-size:12px;font-weight:700;">SELECIONAR →</span></button>
+      <button type="button" class="btn-secondary" data-maquina="M4" onclick="selecionarMaquinaManualRA_('M4')" style="width:100%;min-height:52px;text-align:left;padding:12px 16px;font-weight:900;">🏭 M-4 <span style="float:right;font-size:12px;font-weight:700;">SELECIONAR →</span></button>
+      <button type="button" class="btn-secondary" data-maquina="M5" onclick="selecionarMaquinaManualRA_('M5')" style="width:100%;min-height:52px;text-align:left;padding:12px 16px;font-weight:900;">🏭 M-5 <span style="float:right;font-size:12px;font-weight:700;">SELECIONAR →</span></button>
+      <button type="button" class="btn-secondary" data-maquina="M6" onclick="selecionarMaquinaManualRA_('M6')" style="width:100%;min-height:52px;text-align:left;padding:12px 16px;font-weight:900;">🏭 M-6 <span style="float:right;font-size:12px;font-weight:700;">SELECIONAR →</span></button>
+    </div>
+    <div style="font-size:13px;font-weight:800;color:#536777;margin:10px 0 8px;">RESUMO DE PENDÊNCIAS</div>
     <div
       id="preMachineAlarmCard"
       class="card alarm-overview-card"
@@ -10188,7 +10201,86 @@ function selecionarMaquinaPendenteDoPainel(elemento) {
     informarNfcRA_('Não foi possível identificar a máquina selecionada. Atualize as pendências.');
     return;
   }
-  abrirPortaoNfcRA_(selecionada);
+  selecionarMaquinaManualRA_(selecionada);
+}
+
+/*
+ * V13.138 — NFC temporariamente desativado.
+ * Seleção manual M1..M6 usa a mesma rotina de limpeza/carregamento
+ * da máquina, preservando os controles de status e inspeção.
+ */
+async function selecionarMaquinaManualRA_(maquinaValor) {
+  const destino = normalizarMaquinaTela(maquinaValor || '');
+  if (!/^M[1-6]$/.test(destino)) {
+    mostrarMensagem('Máquina inválida. Selecione M-1 a M-6.', 'error');
+    return;
+  }
+
+  if (videoEmPreparacaoOuGravacao || statusAudioGravando || gravacaoAtivaBloqueiaAlarme()) {
+    mostrarMensagem('Finalize a gravação em andamento antes de trocar de máquina.', 'warning');
+    return;
+  }
+
+  const seletor = document.getElementById('machineSelector');
+  if (!seletor) {
+    mostrarMensagem('Lista de máquinas não está disponível.', 'error');
+    return;
+  }
+
+  const botoes = document.querySelectorAll('#machineManualListRA button');
+  botoes.forEach(function(btn) { btn.disabled = true; });
+
+  try {
+    const botaoSelecionado = document.querySelector(
+      '#machineManualListRA button[data-maquina="' + destino + '"]'
+    );
+    if (botaoSelecionado) {
+      const textoOriginal = botaoSelecionado.textContent;
+      botaoSelecionado.dataset.textoOriginal = textoOriginal;
+      botaoSelecionado.textContent = '⏳ CARREGANDO ' + destino.replace(/^M/, 'M-') + '...';
+    }
+
+    leitorNfcRA_ = null;
+    maquinaEsperadaNfcRA_ = destino;
+    autorizacaoLeituraNfcRA_ = true;
+    nfcMaquinaLiberadaRA_ = true;
+    raTelaPendenciasAtivaRA_ = false;
+
+    seletor.value = destino;
+    await selecionarMaquinaProvisoria();
+
+    if (!maquinaValida || normalizarMaquinaTela(maquina) !== destino) {
+      throw new Error('Não foi possível carregar os dados da máquina selecionada.');
+    }
+
+    liberarPortaoNfcRA_(destino);
+    const nome = document.getElementById('machine');
+    if (nome) nome.textContent = 'MÁQUINA ' + destino.replace(/^M/, 'M-');
+
+    registrarDiagnosticoStatusRA_('MAQUINA_SELECIONADA_MANUALMENTE', {
+      maquina: destino
+    }, {
+      origem: 'LISTA_MANUAL',
+      nfcTemporariamenteDesativado: true
+    });
+
+  } catch (erro) {
+    autorizacaoLeituraNfcRA_ = false;
+    nfcMaquinaLiberadaRA_ = false;
+    raTelaPendenciasAtivaRA_ = true;
+    iniciarTelaPendenciasRA_({forcar:false, semConsulta:true});
+    mostrarMensagem('Não foi possível abrir ' + destino.replace(/^M/, 'M-') + ': ' +
+      (erro && erro.message ? erro.message : String(erro)), 'error');
+  } finally {
+    autorizacaoLeituraNfcRA_ = false;
+    botoes.forEach(function(btn) {
+      btn.disabled = false;
+      if (btn.dataset.textoOriginal) {
+        btn.textContent = btn.dataset.textoOriginal;
+        delete btn.dataset.textoOriginal;
+      }
+    });
+  }
 }
 
 function iniciarTelaPendenciasRA_(opcoes) {
@@ -10256,6 +10348,10 @@ function cancelarNfcVoltarPendenciasRA_() {
 }
 
 function abrirPortaoNfcRA_(maquinaEsperada) {
+  // Compatibilidade temporária: qualquer chamada antiga ao portão NFC
+  // agora abre a máquina pela seleção manual.
+  selecionarMaquinaManualRA_(maquinaEsperada);
+  return;
   if (videoEmPreparacaoOuGravacao || statusAudioGravando || gravacaoAtivaBloqueiaAlarme()) {
     informarNfcRA_('Finalize a gravação em andamento antes de trocar de máquina.');
     return;
@@ -10312,6 +10408,8 @@ function informarNfcRA_(mensagem) {
   if(el) el.textContent=mensagem;
 }
 async function iniciarLeituraNfcRA_() {
+  informarNfcRA_('Leitura NFC temporariamente desativada. Selecione a máquina na lista.');
+  return;
   if (!('NDEFReader' in window)) {
     informarNfcRA_('NFC pelo navegador indisponível. Use Chrome no Android com HTTPS e NFC ligado.');
     return;
@@ -14169,13 +14267,15 @@ function avancarSequenciaMaquinaRA_(maquinaAtual, origem) {
   catch (e) { console.warn('Falha ao limpar contexto antes da próxima máquina:', e); }
 
   if (proxima) {
-    informarNfcRA_('Atendimento de ' + atual.replace(/^M/,'M-') + ' concluído. Próxima máquina: ' + proxima.replace(/^M/,'M-') + '. Confirme pela etiqueta NFC.');
-    abrirPortaoNfcRA_(proxima);
+    const mensagem = 'Atendimento de ' + atual.replace(/^M/,'M-') +
+      ' concluído. Próxima máquina: ' + proxima.replace(/^M/,'M-') + '.';
+    try { mostrarMensagem(mensagem, 'success'); } catch(e) {}
+    selecionarMaquinaManualRA_(proxima);
     return proxima;
   }
 
   iniciarTelaPendenciasRA_({forcar:true});
-  informarNfcRA_('Sequência M-1 a M-6 concluída. Consulte as pendências para iniciar outro ciclo.');
+  try { mostrarMensagem('Sequência M-1 a M-6 concluída. Selecione uma máquina para iniciar outro ciclo.', 'success'); } catch(e) {}
   return '';
 }
 
